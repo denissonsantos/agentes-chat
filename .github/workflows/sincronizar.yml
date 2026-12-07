@@ -1,0 +1,99 @@
+name: Sincronizar com o oficial e gerar imagem
+
+# Todo dia, ou pelo botão "Run workflow": junta a main do oficial com as melhorias de melhorias.txt,
+# confere e gera ghcr.io/<dono>/agentes-chat:vps. Se algo falhar, abre (ou comenta) uma issue.
+# Nada é enviado de volta às branches: a imagem é o resultado.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  issues: write
+
+concurrency:
+  group: sincronizar
+  cancel-in-progress: false
+
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      IMAGEM: ghcr.io/${{ github.repository_owner }}/agentes-chat
+      RELATORIO: ${{ github.workspace }}/relatorio.md
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ops
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          path: repo
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: repo/package.json
+
+      - name: Montar a branch vps
+        working-directory: repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/agentes-chat/agentes-chat.git
+          bash ../ops/scripts/montar-vps.sh ../ops/melhorias.txt
+          echo "OFICIAL=$(git rev-parse --short upstream/main)" >>"$GITHUB_ENV"
+          echo "VPS=$(git rev-parse --short vps)" >>"$GITHUB_ENV"
+          echo "DATA=$(date -u +%Y%m%d)" >>"$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: repo
+          push: true
+          tags: |
+            ${{ env.IMAGEM }}:vps
+            ${{ env.IMAGEM }}:vps-${{ env.DATA }}-${{ env.VPS }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=agentes.chat oficial ${{ env.OFICIAL }} + melhorias do fork
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Resumo
+        if: always()
+        run: |
+          {
+            echo "## Montagem da imagem"
+            [ -f "$RELATORIO" ] && cat "$RELATORIO"
+            [ -n "${VPS:-}" ] && echo && echo "Imagem: \`$IMAGEM:vps-$DATA-$VPS\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Avisar a falha numa issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          corpo="$(mktemp)"
+          {
+            echo "A montagem de $(date -u +%F) falhou: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            [ -f "$RELATORIO" ] && cat "$RELATORIO"
+            echo
+            echo "A VPS continua na imagem anterior. Resolva e rode o workflow de novo."
+          } >"$corpo"
+          aberta="$(gh issue list --label sincronizacao --state open --json number -q '.[0].number')"
+          if [ -n "$aberta" ]; then
+            gh issue comment "$aberta" --body-file "$corpo"
+          else
+            gh label create sincronizacao --color D93F0B --force >/dev/null
+            gh issue create --title "Sincronização com o oficial falhou" --label sincronizacao --body-file "$corpo"
+          fi
