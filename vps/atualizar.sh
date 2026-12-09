@@ -39,16 +39,37 @@ chmod 600 "$arq"
 echo "Backup: $arq ($(du -h "$arq" | cut -f1))"
 ls -1t "$BACKUPS"/agentes-*.sql.gz | tail -n +8 | xargs -r rm --
 
+# O agentes.chat confere as migrações aplicadas por posição. A migração das melhorias
+# (*_melhorias_do_fork, sempre a última) ocupa uma posição que a próxima migração do oficial vai
+# querer. Por isso o registro dela sai do controle antes da troca: as colunas continuam, e a imagem
+# nova a aplica de novo no fim da fila (ela só tem ADD COLUMN/CREATE ... IF NOT EXISTS). Se a troca
+# falhar antes de migrar, a imagem anterior também a reaplica.
+psql_agentes() { docker compose exec -T postgres psql -U agentes -d agentes -v ON_ERROR_STOP=1 -Atc "$1"; }
+fork_when="$(docker run --rm --entrypoint cat "$anterior" /app/packages/db/migrations/meta/_journal.json |
+  python3 -c 'import json,sys; print(next((str(e["when"]) for e in json.load(sys.stdin)["entries"] if e["tag"].endswith("_melhorias_do_fork")), ""))')"
+if [ -n "$fork_when" ]; then
+  ultima="$(psql_agentes "select max(created_at) from drizzle.__drizzle_migrations")"
+  if [ "$ultima" = "$fork_when" ]; then
+    psql_agentes "delete from drizzle.__drizzle_migrations where created_at = $fork_when" >/dev/null
+    echo "Registro da migração das melhorias removido do controle (será reaplicada)."
+  elif [ "$(psql_agentes "select count(*) from drizzle.__drizzle_migrations where created_at = $fork_when")" != 0 ]; then
+    echo "A migração das melhorias não é a última aplicada no banco; não sei trocar com segurança. Nada foi mudado."
+    exit 1
+  fi
+fi
+
 docker tag "$anterior" agentes-local:anterior
 docker tag "$IMAGEM" agentes-local:atual
 docker compose up -d agentes
+echo "Esperando o agentes ficar saudável (até ${ESPERA}s)..."
 
 saudavel() {
-  local fim=$((SECONDS + ESPERA)) c st
+  local inicio=$SECONDS fim=$((SECONDS + ESPERA)) c st
   while [ $SECONDS -lt $fim ]; do
     c="$(docker compose ps -q agentes)"
     st="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c" 2>/dev/null || true)"
     [ "$st" = healthy ] && [ "$(docker inspect --format '{{.Image}}' "$c")" = "$1" ] && return 0
+    echo "  $((SECONDS - inicio))s: ${st:-sem contêiner}"
     sleep 10
   done
   return 1
@@ -64,6 +85,7 @@ docker compose logs --no-color --tail 80 agentes || true
 echo "Voltando para a imagem anterior."
 docker tag agentes-local:anterior agentes-local:atual
 docker compose up -d agentes
+echo "Esperando a anterior ficar saudável..."
 if saudavel "$anterior"; then
   echo "=== $(date -Is) atualização terminou: FALHOU, voltou para a anterior ==="
 else
