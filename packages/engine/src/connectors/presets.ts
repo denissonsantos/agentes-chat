@@ -183,7 +183,7 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     id: "drive",
     category: "docs",
     label: "Google Drive",
-    description: "Google Drive files and folders: search, read, create, upload, replace, trash and share.",
+    description: "Google Drive files and folders: search, read, create, upload, rename, replace, trash and share.",
     icon: "drive",
     serverUrl: composioToolkitUrl("googledrive"),
     // One billed call names the account: its Google address.
@@ -206,6 +206,7 @@ export const MCP_PRESETS: readonly McpPreset[] = [
         "GOOGLEDRIVE_UPLOAD_FILE",
         "GOOGLEDRIVE_CREATE_FOLDER",
         "GOOGLEDRIVE_MOVE_FILE",
+        "GOOGLEDRIVE_UPDATE_FILE_PUT",
         "GOOGLEDRIVE_UPLOAD_UPDATE_FILE",
         "GOOGLEDRIVE_TRASH_FILE",
         "GOOGLEDRIVE_UNTRASH_FILE",
@@ -214,8 +215,23 @@ export const MCP_PRESETS: readonly McpPreset[] = [
       ],
       // A replace is an upload by its words, and "untrash" is no word of ours. The trash asks by its own.
       ask: ["GOOGLEDRIVE_UPLOAD_UPDATE_FILE", "GOOGLEDRIVE_UNTRASH_FILE", "GOOGLEDRIVE_CREATE_PERMISSION"],
-      // They move the file to other folders, and so to who those are shared with.
-      without: { GOOGLEDRIVE_UPLOAD_UPDATE_FILE: ["addParents", "removeParents"] },
+      // They move the file to other folders, and so to who those are shared with. The metadata update keeps only the
+      // name: it is the rename its label says, and never changes who may share or copy the file.
+      without: {
+        GOOGLEDRIVE_UPLOAD_UPDATE_FILE: ["addParents", "removeParents"],
+        GOOGLEDRIVE_UPDATE_FILE_PUT: [
+          "add_parents",
+          "remove_parents",
+          "writers_can_share",
+          "viewers_can_copy_content",
+          "use_domain_admin_access",
+          "keep_revision_forever",
+          "mime_type",
+          "ocr_language",
+          "description",
+          "starred",
+        ],
+      },
     },
   },
   {

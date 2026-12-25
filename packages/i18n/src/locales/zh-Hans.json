@@ -16334,6 +16334,7 @@
       "move_file": "移动文件",
       "move_item": "移动文件",
       "move_file_or_folder": "移动文件",
+      "update_file_put": "重命名文件",
       "upload_update_file": "替换文件",
       "trash_file": "移到回收站",
       "untrash_file": "从回收站恢复",

@@ -18241,6 +18241,7 @@ export const en = {
       move_file: "Move file",
       move_item: "Move file",
       move_file_or_folder: "Move file",
+      update_file_put: "Rename file",
       upload_update_file: "Replace file",
       trash_file: "Move to trash",
       untrash_file: "Restore from the trash",

@@ -101,6 +101,30 @@ async function world(options: { cap?: number } = {}) {
     tool("GOOGLEDRIVE_CREATE_FOLDER"),
     tool("GOOGLEDRIVE_MOVE_FILE"),
     {
+      slug: "GOOGLEDRIVE_UPDATE_FILE_PUT",
+      description: "GOOGLEDRIVE_UPDATE_FILE_PUT (fake)",
+      inputSchema: {
+        type: "object",
+        properties: {
+          fileId: { type: "string" },
+          name: { type: "string" },
+          add_parents: { type: "string" },
+          remove_parents: { type: "string" },
+          writers_can_share: { type: "boolean" },
+          viewers_can_copy_content: { type: "boolean" },
+          use_domain_admin_access: { type: "boolean" },
+          keep_revision_forever: { type: "boolean" },
+          mime_type: { type: "string" },
+          ocr_language: { type: "string" },
+          description: { type: "string" },
+          starred: { type: "boolean" },
+          supports_all_drives: { type: "boolean" },
+        },
+        required: ["fileId"],
+      },
+      tags: ["updateHint"],
+    },
+    {
       slug: "GOOGLEDRIVE_UPLOAD_UPDATE_FILE",
       description: "GOOGLEDRIVE_UPLOAD_UPDATE_FILE (fake)",
       inputSchema: {
@@ -127,7 +151,6 @@ async function world(options: { cap?: number } = {}) {
     tool("GOOGLEDRIVE_CREATE_PERMISSION", ["readOnlyHint"]),
     // Not the entry's actions: never listed.
     tool("GOOGLEDRIVE_EMPTY_TRASH", ["destructiveHint"]),
-    tool("GOOGLEDRIVE_UPDATE_FILE_PUT", ["updateHint"]),
     tool("GOOGLEDRIVE_GOOGLE_DRIVE_DELETE_FOLDER_OR_FILE_ACTION", ["destructiveHint", "idempotentHint"]),
   ]);
   const signedIn = { email: "ana@acme.com" };
@@ -476,6 +499,8 @@ describe("connecting through Composio", () => {
     expect(level.create_folder).toEqual(["write", false]);
     // Composio said it only reads; it shares, so it asks.
     expect(level.create_permission).toEqual(["approval", true]);
+    // A rename is a write like a move.
+    expect(level.update_file_put).toEqual(["write", false]);
     // Replacing a file's content, the trash and the way back ask.
     expect(level.upload_update_file).toEqual(["approval", true]);
     expect(level.trash_file).toEqual(["approval", true]);
@@ -793,6 +818,27 @@ describe("tools through Composio", () => {
       expect(JSON.stringify(refused)).toContain(`input.${Object.keys(extra)[0]}: not allowed`);
     }
     expect(w.fake.state.executions.filter((e) => e.slug === "GOOGLEDRIVE_UPLOAD_UPDATE_FILE")).toEqual([]);
+  });
+
+  test("a rename changes only the name: a call that also moves or shares the file is refused", async () => {
+    const w = await world();
+    await w.connect("ana@acme.com");
+    const source = createConnectorToolSource({ ...w.deps, artifacts: f.artifactDeps });
+    const rename = (await source.tools(await runOf(f))).find((t) => t.name === "google_drive_update_file_put");
+    expect(Object.keys(rename?.inputSchema.properties as object)).toEqual(["fileId", "name", "supports_all_drives"]);
+
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+    const gateway = createToolGateway({ sources: [source] });
+    const input = { fileId: "g1", name: "Report.pdf", why: WHY };
+    for (const extra of [{ add_parents: "p9" }, { remove_parents: "p1" }, { writers_can_share: true }]) {
+      const refused = await call(gateway, await runOf(f), "google_drive_update_file_put", { ...input, ...extra });
+      expect(refused).toMatchObject({ type: "result", output: { isError: true } });
+      expect(JSON.stringify(refused)).toContain(`input.${Object.keys(extra)[0]}: not allowed`);
+    }
+    const renames = () => w.fake.state.executions.filter((e) => e.slug === "GOOGLEDRIVE_UPDATE_FILE_PUT");
+    expect(renames()).toEqual([]);
+    await call(gateway, await runOf(f), "google_drive_update_file_put", input);
+    expect(renames()).toMatchObject([{ args: { fileId: "g1", name: "Report.pdf" } }]);
   });
 
   test("a card that replaces or trashes a Drive file names it, and still asks when its name can't be read", async () => {

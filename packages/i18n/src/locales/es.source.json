@@ -40995,6 +40995,9 @@
   "toolNames.label.move_file_or_folder": {
     "value": "Move file"
   },
+  "toolNames.label.update_file_put": {
+    "value": "Rename file"
+  },
   "toolNames.label.upload_update_file": {
     "value": "Replace file"
   },

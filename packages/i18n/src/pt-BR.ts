@@ -17778,6 +17778,7 @@ export const ptBR = {
       move_file: "Mover arquivo",
       move_item: "Mover arquivo",
       move_file_or_folder: "Mover arquivo",
+      update_file_put: "Renomear arquivo",
       upload_update_file: "Substituir arquivo",
       trash_file: "Mover para a lixeira",
       untrash_file: "Restaurar da lixeira",
